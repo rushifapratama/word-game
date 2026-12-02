@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Letter Loom — weave words, clear the loom</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; height: 100%; }
+  body {
+    background: #16323a;
+    background-image: radial-gradient(circle at 20% 10%, #1e4a52 0%, #16323a 55%, #0f252b 100%);
+    color: #f7ead1;
+    font-family: "Trebuchet MS", "Segoe UI", system-ui, sans-serif;
+    overflow: hidden;
+  }
+  #app { width: 1240px; max-width: 100vw; margin: 0 auto; padding: 10px 20px 0; position: relative; }
+  /* ---- HUD ---- */
+  #hud {
+    display: flex; align-items: stretch; gap: 10px; height: 62px;
+  }
+  .brand {
+    display: flex; flex-direction: column; justify-content: center;
+    padding: 0 14px; background: #f7ead1; color: #16323a; border-radius: 12px;
+    min-width: 218px;
+  }
+  .brand b { font-size: 26px; letter-spacing: 2px; line-height: 1; }
+  .brand span { font-size: 11px; letter-spacing: 3px; color: #b3541e; font-weight: bold; }
+  .stat {
+    flex: 1; background: rgba(247, 234, 209, 0.10); border: 1px solid rgba(247, 234, 209, 0.25);
+    border-radius: 12px; padding: 6px 12px 4px; min-width: 0;
+  }
+  .stat .label { display: block; font-size: 10px; letter-spacing: 2px; color: #ffd9a0; }
+  .stat .value { font-size: 24px; font-weight: bold; line-height: 1.1; }
+  .stat .value.low { color: #ff6b4a; }
+  .stat.wide { flex: 1.4; }
+  .bar { height: 6px; background: rgba(247, 234, 209, 0.2); border-radius: 3px; margin-top: 4px; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: #2ec4b6; border-radius: 3px; transition: width 0.3s; }
+  .bar i.hot { background: #ffb703; }
+  #muteBtn {
+    background: #f7ead1; color: #16323a; border: none; border-radius: 12px;
+    font: bold 13px "Trebuchet MS", sans-serif; cursor: pointer; padding: 0 14px;
+  }
+  #muteBtn:hover { background: #ffe9b0; }
+  /* ---- main area ---- */
+  #stage { display: flex; gap: 18px; margin-top: 10px; }
+  #boardWrap { position: relative; width: 536px; flex: none; }
+  #board {
+    display: grid; grid-template-columns: repeat(8, 62px); grid-template-rows: repeat(8, 62px);
+    gap: 5px; padding: 10px; background: #2a4a44; border-radius: 16px;
+    border: 3px solid #c98f2e; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+  }
+  #board.shake { animation: shake 0.3s; }
+  @keyframes shake {
+    0%, 100% { transform: translateX(0); }
+    25% { transform: translateX(-6px); }
+    75% { transform: translateX(6px); }
+  }
+  .tile {
+    position: relative; display: flex; align-items: center; justify-content: center;
+    background: #f7ead1; border-radius: 9px; cursor: pointer; user-select: none;
+    box-shadow: inset 0 -4px 0 rgba(0, 0, 0, 0.15);
+    transition: transform 0.12s;
+  }
+  .tile:hover { transform: scale(1.05); }
+  .tile .letter { font-size: 30px; font-weight: bold; color: #233038; line-height: 1; }
+  .tile.empty { background: transparent; box-shadow: none; cursor: default; }
+  .tile.selected { outline: 4px solid #ff6b4a; outline-offset: -2px; transform: scale(1.08); z-index: 2; }
+  .tile.cursor { outline: 3px dashed #2ec4b6; outline-offset: -2px; }
+  .tile.gold { background: linear-gradient(145deg, #ffe066, #f2a007); }
+  .tile.gold .letter { color: #5a3a00; }
+  .tile.locked { background: #5b6770; cursor: not-allowed; }
+  .tile.locked .letter { color: #dfe7ea; }
+  .tile .mark {
+    position: absolute; top: 2px; right: 4px; font-size: 9px; font-weight: bold;
+    color: #5a3a00; letter-spacing: 0.5px;
+  }
+  .tile.locked .mark { color: #ffd9a0; font-size: 8px; top: 3px; right: 3px; }
+  .tile.clearing { animation: pop 0.24s forwards; }
+  @keyframes pop {
+    0% { transform: scale(1); opacity: 1; }
+    100% { transform: scale(1.35) rotate(8deg); opacity: 0; }
+  }
+  .tile.fresh { animation: drop 0.22s; }
+  @keyframes drop {
+    0% { transform: translateY(-18px); opacity: 0; }
+    100% { transform: translateY(0); opacity: 1; }
+  }
+  #banner {
+    position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%) scale(0.8);
+    background: rgba(22, 50, 58, 0.92); color: #ffe066; border: 2px solid #ffe066;
+    font-size: 30px; font-weight: bold; padding: 10px 22px; border-radius: 14px;
+    opacity: 0; pointer-events: none; white-space: nowrap; z-index: 5;
+    transition: opacity 0.15s, transform 0.15s; text-align: center;
+  }
+  #banner.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  #banner.loom { color: #ffb703; border-color: #ffb703; }
+  #banner.level { color: #2ec4b6; border-color: #2ec4b6; }
+  #message {
+    margin-top: 8px; text-align: center; font-size: 14px; color: #ffd9a0; min-height: 20px;
+  }
+  /* ---- side panel ---- */
+  #side { flex: 1; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  .panel {
+    background: rgba(247, 234, 209, 0.10); border: 1px solid rgba(247, 234, 209, 0.25);
+    border-radius: 12px; padding: 10px 14px;
+  }
+  .panel h2 { margin: 0 0 6px; font-size: 12px; letter-spacing: 2px; color: #ffd9a0; }
+  #loomLetters { display: flex; gap: 5px; margin: 2px 0 6px; }
+  .loom-tile {
+    width: 34px; height: 34px; display: flex; align-items: center; justify-content: center;
+    background: rgba(247, 234, 209, 0.15); border: 2px dashed rgba(247, 234, 209, 0.5);
+    border-radius: 8px; font-size: 20px; font-weight: bold; color: rgba(247, 234, 209, 0.55);
+  }
+  .loom-tile.lit { background: #ffb703; border-style: solid; border-color: #ffb703; color: #5a3a00; }
+  #loomNote { margin: 0; font-size: 13px; }
+  #wordsList { list-style: none; margin: 0; padding: 0; min-height: 118px; }
+  #wordsList li {
+    display: flex; gap: 8px; align-items: baseline; padding: 3px 0;
+    border-bottom: 1px dashed rgba(247, 234, 209, 0.2); font-size: 15px;
+  }
+  #wordsList li b { letter-spacing: 2px; }
+  #wordsList li span { margin-left: auto; color: #ffe066; font-weight: bold; }
+  #wordsList li em {
+    font-style: normal; font-size: 10px; background: #ffb703; color: #5a3a00;
+    border-radius: 4px; padding: 1px 5px; font-weight: bold;
+  }
+  #wordsList li.empty-words { border: none; color: #cbb98f; font-size: 13px; }
+  #howPanel { font-size: 13px; line-height: 1.45; }
+  #howPanel p { margin: 4px 0; }
+  #howPanel b { color: #ffe066; }
+  .side-btns { display: flex; gap: 10px; }
+  .side-btns button {
+    flex: 1; background: rgba(247, 234, 209, 0.14); color: #f7ead1;
+    border: 1px solid rgba(247, 234, 209, 0.4); border-radius: 10px;
+    font: bold 13px "Trebuchet MS", sans-serif; padding: 9px 0; cursor: pointer;
+  }
+  .side-btns button:hover { background: rgba(247, 234, 209, 0.25); }
+  /* ---- overlay (title / game over) ---- */
+  #overlay {
+    position: absolute; inset: 0; display: none; align-items: flex-start; justify-content: center;
+    background: rgba(10, 25, 30, 0.72); z-index: 10; padding-top: 26px;
+  }
+  #overlay.show { display: flex; }
+  #overlayCard {
+    width: 760px; max-width: 92vw; background: #f7ead1; color: #233038;
+    border-radius: 18px; padding: 22px 30px 20px; text-align: center;
+    border: 4px solid #c98f2e; box-shadow: 0 16px 50px rgba(0, 0, 0, 0.55);
+  }
+  .logo { font-size: 46px; font-weight: bold; letter-spacing: 6px; color: #16323a; line-height: 1; }
+  .logo.small { font-size: 34px; }
+  .tagline { margin: 6px 0 12px; font-size: 16px; color: #b3541e; font-weight: bold; }
+  .howto { text-align: left; background: #fff8e7; border-radius: 12px; padding: 10px 16px; }
+  .howto h2 { margin: 0 0 6px; font-size: 13px; letter-spacing: 2px; color: #b3541e; }
+  .howto ul { margin: 0; padding-left: 18px; font-size: 14px; line-height: 1.5; }
+  .howto li { margin: 3px 0; }
+  .controls { margin: 8px 0 0; font-size: 13px; border-top: 1px dashed #c9a86a; padding-top: 8px; }
+  .big-btn {
+    margin-top: 14px; background: #ff6b4a; color: #fff; border: none; border-radius: 12px;
+    font: bold 20px "Trebuchet MS", sans-serif; padding: 12px 34px; cursor: pointer;
+    box-shadow: 0 4px 0 #c2432a;
+  }
+  .big-btn:hover { background: #ff7d61; }
+  .big-btn:active { transform: translateY(3px); box-shadow: none; }
+  .fine { margin: 10px 0 0; font-size: 12px; color: #8a7a5a; }
+  .final-score { margin: 4px 0 10px; }
+  .final-score span { display: block; font-size: 12px; letter-spacing: 3px; color: #b3541e; }
+  .final-score b { font-size: 54px; line-height: 1; color: #16323a; }
+  .final-rows { text-align: left; background: #fff8e7; border-radius: 12px; padding: 10px 18px; }
+  .final-rows div { display: flex; justify-content: space-between; padding: 4px 0; font-size: 15px; border-bottom: 1px dashed #e0cfa8; }
+  .final-rows div:last-child { border-bottom: none; }
+  #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+</style>
+</head>
+<body>
+<div id="app">
+  <header id="hud">
+    <div class="brand"><b>LETTER LOOM</b><span>WEAVE WORDS · WIN</span></div>
+    <div class="stat"><span class="label">SCORE</span><span class="value" id="score">0</span></div>
+    <div class="stat"><span class="label">LEVEL</span><span class="value" id="level">1</span></div>
+    <div class="stat wide"><span class="label">TARGET&nbsp; <span id="targetText">0 / 400</span></span><div class="bar"><i id="targetFill" style="width:0%"></i></div></div>
+    <div class="stat"><span class="label">MOVES LEFT</span><span class="value" id="moves">20</span></div>
+    <div class="stat"><span class="label">COMBO&nbsp; <span id="combo">x1</span></span><div class="bar"><i id="comboFill" style="width:0%"></i></div></div>
+    <div class="stat"><span class="label">BEST WORD</span><span class="value" id="bestWord" style="font-size:17px">—</span></div>
+    <button id="muteBtn" type="button">SOUND ON</button>
+  </header>
+  <main id="stage">
+    <section id="boardWrap">
+      <div id="board" role="grid" aria-label="Letter Loom board: swap touching tiles to spell words"></div>
+      <div id="banner" aria-hidden="true"></div>
+      <p id="message">Swap two touching tiles to weave your first word.</p>
+    </section>
+    <aside id="side">
+      <div class="panel">
+        <h2>LOOM WORD — WEAVE IT FOR +300</h2>
+        <div id="loomLetters"></div>
+        <p id="loomNote">Weave “LOOM” for a +300 loom bonus</p>
+      </div>
+      <div class="panel">
+        <h2>WORDS WOVEN</h2>
+        <ul id="wordsList"></ul>
+      </div>
+      <div class="panel" id="howPanel">
+        <h2>HOW TO PLAY</h2>
+        <p><b>Swap</b> touching tiles to spell a real word (3+ letters), across or down. Spelled words clear and score <b>length × letter rarity</b>.</p>
+        <p><b>Chain words fast</b> for a combo up to ×5. <b>Golden letters</b> pay double. <b>Locked tiles</b> can't move — weave a word through them to break them.</p>
+        <p><b>Mouse:</b> click a tile, then a neighbour, or drag. <b>Keyboard:</b> arrows move, Enter selects, arrows swap, Esc cancels.</p>
+      </div>
+      <div class="side-btns">
+        <button id="hintBtn" type="button">HINT — FIND A WEAVE</button>
+        <button id="shuffleBtn" type="button">SHUFFLE (−1 MOVE)</button>
+      </div>
+    </aside>
+  </main>
+  <div id="overlay"><div id="overlayCard"></div></div>
+</div>
+<p id="status" role="status" aria-live="polite"></p>
+<script type="module">
+  import { LetterLoom } from './src/main.js';
+  new LetterLoom(document);
+</script>
+</body>
+</html>
